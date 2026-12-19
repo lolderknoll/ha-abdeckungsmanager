@@ -1,0 +1,1958 @@
+blueprint:
+  name: "Abdeckungsmanager V3.0.5"
+  description: >
+    Diese Version führt Fahrbefehle direkt aus. Vor dem Aktivieren die
+    Eingänge, Fahrgrenzen und Sicherheitsziele der Abdeckung prüfen.
+
+    Zustands- und Ausführungsmanager für genau eine Abdeckung. Externe Helfer
+    liefern fertige Zustände wie Hell, Beschattung, Sichtschutz und Prognosen.
+    Der Blueprint entscheidet nach festen Prioritäten, optimiert bevorstehende
+    Übergänge und führt Position sowie Lamellen robust aus.
+
+    Für das Obergeschoss „Bei Ruhe/Abend schließen“ einschalten. Das schließt
+    in Automatik auch bei Dunkelheit und vor einer Raumvorgabe, ohne sie zu löschen.
+    Manuell, Kontakt, Wind und Brand behalten Vorrang. Beim Wechsel zu Schlaf
+    werden die gewählten Vorgaben gemeinsam zurückgesetzt. Bei der Übernahme
+    bestehender Instanzen die Rücksetzoption auf „Bei Schlafbeginn“ prüfen.
+
+    Prioritäten: 100 Brandalarm, 90 Windalarm, 80 Kontakt, 70 Manuell,
+    60 Schlaf, 56 Abendschließung, 55 Benutzerzustand/Raumoverride in Ruhe/Abend,
+    50 Ruhe/Abend, 45 Morgen, 40 Normal dunkel,
+    30 Benutzerzustand/Raumoverride in Normal, 20 Sichtschutz,
+    15 Beschattung, 10 Normal hell.
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+
+  input:
+    grund:
+      name: "🏠 Grundkonfiguration"
+      icon: mdi:home-automation
+      collapsed: false
+      input:
+        cover_entity:
+          name: Abdeckung
+          description: >-
+            Wähle genau einen Raffstore oder ein Rollo pro Automation. Die Position wird in Prozent
+            gemeldet (0 geschlossen, 100 offen). Lamellen lassen sich nur mit entsprechender
+            Rückmeldung steuern.
+          selector:
+            entity:
+              filter:
+                domain: cover
+
+        house_mode_entity:
+          name: Hauszustandsmodus
+          description: >-
+            Wähle die zentrale Auswahlliste mit den vier Werten „Normal“, „Morgen“, „Ruhe/Abend“ und
+            „Schlaf“. Sie bestimmt, welche Tagesregel gilt und wann Vorgaben zurückgesetzt werden.
+          selector:
+            entity:
+              filter:
+                domain: input_select
+
+        operating_mode_entity:
+          name: Betriebsart
+          description: >-
+            Verwende eine eigene Auswahlliste je Abdeckung mit „Automatik“ und „Manuell“. „Manuell“
+            pausiert die Komfortsteuerung. Brand, Wind und aktive Kontaktregeln bleiben vorrangig.
+          selector:
+            entity:
+              filter:
+                domain: input_select
+
+        room_override_entity:
+          name: Benutzerzustand / Raumoverride
+          description: >-
+            „Automatik“ gibt die Tagesregel frei. Ergänze bei Bedarf „Ganz offen“, „Ganz offen +
+            Lamellen offen“, „Lamellen offen“, „Beschattung“, „Sichtschutz“, „Geschlossen“ oder
+            „Keine Änderung“. Die Vorgabe wirkt bei „Normal“ im Hellen und bei „Ruhe/Abend“ ohne
+            erzwungene Abendschließung.
+          selector:
+            entity:
+              filter:
+                domain: input_select
+
+    sicherheit:
+      name: "🚨 Sicherheit"
+      icon: mdi:shield-alert
+      collapsed: false
+      input:
+        brand_alarm_entity:
+          name: Brandalarm
+          description: >-
+            Wähle das Brandsignal. Bei „on“ hat das Brandziel Vorrang vor Wind, Kontakten und
+            manueller Bedienung. Prüfe, ob das Signal bei Alarm tatsächlich auf „on“ wechselt.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+        brand_alarm_target:
+          name: Stellung bei Brandalarm
+          description: >-
+            Bestimmt die Stellung bei Brandalarm. „Ganz offen + Lamellen offen“ öffnet auch die
+            Lamellen, sofern vorhanden. „Keine Änderung“ löst keine Zielfahrt aus und blockiert
+            nachrangige Regeln.
+          default: "Ganz offen + Lamellen offen"
+          selector:
+            select:
+              options:
+                - "Ganz offen + Lamellen offen"
+                - "Geschlossen"
+                - "Keine Änderung"
+
+        wind_alarm_entity:
+          name: Windalarm
+          description: >-
+            Wähle das Windsignal. Bei „on“ gilt das Windziel auch bei offenem Fenster oder manueller
+            Bedienung. Nur der Brandalarm hat Vorrang.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+        wind_alarm_target:
+          name: Stellung bei Windalarm
+          description: >-
+            Wähle die für deinen Antrieb vorgesehene Windstellung. „Ganz offen“ fährt zur oberen
+            Grenze. „Lamellen offen“ ändert nur den Winkel. „Keine Änderung“ fordert keine Fahrt an.
+          default: "Ganz offen"
+          selector:
+            select:
+              options:
+                - "Ganz offen"
+                - "Lamellen offen"
+                - "Geschlossen"
+                - "Keine Änderung"
+
+    manuell:
+      name: "🖐 Manuelle Bedienung"
+      icon: mdi:gesture-tap-button
+      collapsed: false
+      input:
+        manual_detection_mode:
+          name: Art der manuellen Erkennung
+          description: >-
+            „Direkte Eingänge“ reagiert auf Taster. „Soll-Ist“ erkennt externe Fahrten an der
+            Bewegungsmeldung außerhalb der eigenen Steuerung. „Hybrid“ kombiniert beides.
+            „Deaktiviert“ schaltet die automatische Erkennung aus.
+          default: "Soll-Ist"
+          selector:
+            select:
+              options:
+                - "Deaktiviert"
+                - "Direkte Eingänge"
+                - "Soll-Ist"
+                - "Hybrid"
+
+        manual_trigger_entities:
+          name: Optionale manuelle Eingänge
+          description: >-
+            Wähle bei direkter oder hybrider Erkennung nur die Taster dieser Abdeckung. Ein Wechsel
+            von „off“ auf „on“ schaltet auf „Manuell“. Ohne eigenen Taster leer lassen.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: input_boolean
+                - domain: binary_sensor
+
+        reset_manual_at_sleep:
+          name: Manuell bei Schlaf auf Automatik zurücksetzen
+          description: >-
+            Beim Wechsel zu „Schlaf“ wird die Betriebsart „Manuell“ auf „Automatik“ gesetzt.
+            Deaktiviere die Option, wenn die manuelle Sperre über Nacht bestehen bleiben soll. Die
+            Raumvorgabe hat eine eigene Rücksetzregel.
+          default: true
+          selector:
+            boolean:
+
+        executor_lock:
+          name: Executor-Sperre
+          description: >-
+            Wähle einen eigenen Ein/Aus-Helfer je Abdeckung. Die Automation markiert damit eigene
+            Fahrten, damit die manuelle Erkennung sie nicht als Fremdbedienung wertet. Nicht mit
+            anderen Abdeckungen teilen.
+          selector:
+            entity:
+              filter:
+                domain: input_boolean
+
+        manual_guard_seconds:
+          name: Nachlaufzeit interner Fahrten
+          description: >-
+            So lange bleibt die Steuerung nach der Beruhigungszeit zusätzlich gesperrt. Erhöhe die
+            Sekunden bei verspäteten Bewegungsmeldungen. Eine längere Sperre verzögert die Erkennung
+            externer Fahrten.
+          default: 4
+          selector:
+            number:
+              min: 0
+              max: 15
+              step: 1
+              unit_of_measurement: s
+
+    kontakte:
+      name: "🚪 Fenster und Türen"
+      icon: mdi:door-open
+      collapsed: true
+      input:
+        contact_entities:
+          name: Optionale Kontakte
+          description: >-
+            Wähle nur zugehörige Fenster- oder Türkontakte. Ein „on“ bedeutet offen. Bei unklarem
+            Kontaktstatus hält die Komfortsteuerung die Stellung. Ohne Kontakt leer lassen.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+        contact_use_min_position:
+          name: Mindestposition verwenden
+          description: >-
+            Bei offenem Kontakt darf die Abdeckung in den freigegebenen Hausmodi bis zur
+            Mindestöffnung hochfahren. Eine bereits größere Öffnung bleibt bestehen.
+          default: true
+          selector:
+            boolean:
+
+        contact_min_position:
+          name: Mindestposition bei offenem Kontakt
+          description: >-
+            Legt die Mindestöffnung bei aktivierter Höhenregel fest. Bei 70 % fährt die Abdeckung
+            von 30 % auf 70 %, bleibt aber bei 90 % stehen. Die Positionsgrenzen gelten weiterhin.
+          default: 100
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        contact_use_min_tilt:
+          name: Mindest-Lamellenposition verwenden
+          description: >-
+            Erlaubt bei offenem Kontakt das Öffnen der Lamellen bis zum Mindestwert, unabhängig von
+            der Mindesthöhe. Nur für Antriebe mit Lamellenrückmeldung.
+          default: false
+          selector:
+            boolean:
+
+        contact_min_tilt:
+          name: Mindest-Lamellenposition bei offenem Kontakt
+          description: >-
+            Mindestwert der Lamellen in Prozent bei aktiver Kontaktregel. Liegt die Rückmeldung
+            bereits darüber, werden die Lamellen nicht zurückgedreht.
+          default: 100
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        contact_in_normal:
+          name: Kontakte in Normal
+          description: >-
+            Bei „Normal“ gelten die Kontaktmindestwerte. Ausgeschaltet bleibt bei offenem Kontakt
+            eine Fahrt nach unten gesperrt, ohne aktiv auf die Mindestwerte zu öffnen.
+          default: true
+          selector:
+            boolean:
+
+        contact_in_morning:
+          name: Kontakte in Morgen
+          description: >-
+            Bei „Morgen“ darf ein offener Kontakt die Morgenstellung übersteuern. Ausschalten, wenn
+            das Fenster morgens keine aktive Öffnung auslösen soll. Die Schließsperre bleibt
+            bestehen.
+          default: true
+          selector:
+            boolean:
+
+        contact_in_evening:
+          name: Kontakte in Ruhe/Abend
+          description: >-
+            Bei „Ruhe/Abend“ haben die Kontaktmindestwerte Vorrang vor der Abendstellung.
+            Ausgeschaltet verhindert der offene Kontakt weiterhin das Absenken.
+          default: false
+          selector:
+            boolean:
+
+        contact_in_sleep:
+          name: Kontakte in Schlaf
+          description: >-
+            Bei „Schlaf“ kann ein offenes Fenster die Abdeckung bis zu den Mindestwerten öffnen.
+            Ausgeschaltet bleibt eine Abwärtsfahrt bis zum Schließen des Fensters gesperrt.
+          default: false
+          selector:
+            boolean:
+
+    helligkeit:
+      name: "☀️ Helligkeit"
+      icon: mdi:brightness-6
+      collapsed: false
+      input:
+        brightness_entities:
+          name: Hell
+          description: >-
+            Wähle die Tagesfreigabe, etwa „Hell draußen“. Ein aktives Signal genügt. Einschalten
+            löst nach einer Sekunde aus, Ausschalten sofort. Sind alle aus oder ist die Liste leer,
+            gilt dunkel. Unklare Werte ohne aktives Signal sperren die Tagesregel.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+
+    normal:
+      name: "☀️ Normalbetrieb"
+      icon: mdi:weather-sunny
+      collapsed: false
+      input:
+        shading_required_entity:
+          name: Beschattung erforderlich
+          description: >-
+            Bei „on“ fährt die Abdeckung im hellen Normalbetrieb zur Beschattungsstellung. Eine
+            Raumvorgabe oder aktiver Sichtschutz hat Vorrang. Verwende hier den tatsächlichen
+            Bedarf, keine Vorankündigung.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+        privacy_required_entity:
+          name: Sichtschutz erforderlich
+          description: >-
+            Bei „on“ gilt im hellen Normalbetrieb die Sichtschutzstellung vor der Beschattung. Eine
+            Raumvorgabe hat Vorrang. Bei fehlendem Signalwert wird die nachrangige Tagesautomatik
+            angehalten.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+        light_entities:
+          name: Optionale Lichtentitäten
+          description: >-
+            Wähle die Leuchten im Raum. Ein eingeschaltetes Licht genügt für die Lichtregel. Leer
+            lassen, wenn die Beleuchtung keinen Einfluss haben soll.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                domain: light
+
+        use_light_tilt_rule:
+          name: Bei Licht vor Beschattung die Lamellen öffnen
+          description: >-
+            Bei bevorstehender Beschattung kann Licht die Lamellen öffnen, wenn die Tagesregel sonst
+            hochfahren würde. Bei angekündigtem oder aktivem Sichtschutz öffnet die Lichtregel
+            nicht. Die Übergangsoption kann unabhängig vom Licht bei Beschattung öffnen.
+          default: true
+          selector:
+            boolean:
+
+        normal_hell_target:
+          name: Stellung bei Normal mit Tagesfreigabe
+          description: >-
+            Grundstellung bei „Normal“ und Tagesfreigabe, wenn keine Raumvorgabe, kein Sichtschutz
+            und keine Beschattung greifen. „Ganz offen“ fordert nur die Höhe an. „Keine Änderung“
+            hält die Stellung.
+          default: "Ganz offen"
+          selector:
+            select:
+              options:
+                - "Ganz offen"
+                - "Lamellen offen"
+                - "Beschattung"
+                - "Sichtschutz"
+                - "Geschlossen"
+                - "Keine Änderung"
+
+        normal_dark_target:
+          name: Stellung bei Normal ohne Tagesfreigabe
+          description: >-
+            Ziel bei „Normal“ ohne Tagesfreigabe. „Geschlossen“ fährt zur unteren Grenze und stellt
+            die Schließlamellen ein. Die Dunkelregel hat Vorrang vor der Raumvorgabe.
+          default: "Geschlossen"
+          selector:
+            select:
+              options:
+                - "Ganz offen"
+                - "Lamellen offen"
+                - "Beschattung"
+                - "Sichtschutz"
+                - "Geschlossen"
+                - "Keine Änderung"
+
+    haus:
+      name: "🛌 Hauszustände"
+      icon: mdi:home-clock
+      collapsed: false
+      input:
+        morning_target:
+          name: Morgenstellung nach Tagesfreigabe
+          description: >-
+            Ziel bei „Morgen“, sobald es hell ist. Im Dunkeln bleibt die aktuelle Stellung erhalten.
+            Für Kinderzimmer „Geschlossen“ wählen, wenn sie auch bei Tageslicht geschlossen bleiben
+            sollen.
+          default: "Sichtschutz"
+          selector:
+            select:
+              options:
+                - "Ganz offen"
+                - "Lamellen offen"
+                - "Beschattung"
+                - "Sichtschutz"
+                - "Geschlossen"
+                - "Keine Änderung"
+
+        close_at_evening:
+          name: Bei Ruhe/Abend schließen (Obergeschoss)
+          description: >-
+            Erzwingt in Automatik während „Ruhe/Abend“ die geschlossene Stellung, auch bei
+            Tageslicht und abweichender Raumvorgabe. Die Raumvorgabe wird dadurch nicht gelöscht.
+          default: false
+          selector:
+            boolean: {}
+
+        floor_reset_entity:
+          name: Geschossvorgabe bei Schlafbeginn zurücksetzen (optional)
+          description: >-
+            Nur in einer aktiven Automation je Geschoss auswählen. Beim Wechsel zu „Schlaf“ wird
+            diese Auswahlliste auf „Automatik“ gesetzt. Eine separate Modusweitergabe kann das auf
+            weitere Räume übertragen. Für unabhängige Räume leer lassen.
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: input_select
+
+        evening_target:
+          name: Stellung bei Ruhe/Abend
+          description: >-
+            Ziel bei „Ruhe/Abend“ mit Tagesfreigabe, sofern weder Abendschließung noch Raumvorgabe
+            greifen. Bei Dunkelheit bleibt die Stellung erhalten. Für verlässliches Schließen bei
+            Abendbeginn die Abendschließung aktivieren.
+          default: "Sichtschutz"
+          selector:
+            select:
+              options:
+                - "Ganz offen"
+                - "Lamellen offen"
+                - "Beschattung"
+                - "Sichtschutz"
+                - "Geschlossen"
+                - "Keine Änderung"
+
+        sleep_target:
+          name: Schlafstellung
+          description: >-
+            Ziel während „Schlaf“ unabhängig von Helligkeit und Raumvorgabe. „Keine Änderung“
+            belässt die aktuelle Stellung. Manuelle Sperre, Kontakte und Alarme bleiben vorrangig.
+          default: "Geschlossen"
+          selector:
+            select:
+              options:
+                - "Ganz offen"
+                - "Lamellen offen"
+                - "Beschattung"
+                - "Sichtschutz"
+                - "Geschlossen"
+                - "Keine Änderung"
+
+        room_override_reset_policy:
+          name: Benutzerzustand / Raumoverride zurücksetzen
+          description: >-
+            Bestimmt, bei welchem Hausmoduswechsel die Raumvorgabe auf „Automatik“ zurückkehrt. „Bei
+            Schlafbeginn“ erhält sie während „Ruhe/Abend“. „Nie“ deaktiviert die lokale Rücksetzung.
+            Die Geschossweitergabe kann sie dennoch ändern.
+          default: "Bei Schlafbeginn"
+          selector:
+            select:
+              options:
+                - "Nie"
+                - "Bei Ruhe/Abend-Beginn"
+                - "Bei Schlafbeginn"
+                - "Bei Schlafende"
+                - "Bei Ruhe/Abend- und Schlafbeginn"
+                - "Bei jedem Hausmoduswechsel"
+
+    positionen:
+      name: "⚙️ Positionen und Lamellen"
+      icon: mdi:blinds-horizontal
+      collapsed: true
+      input:
+        minimum_position:
+          name: Minimale Fahrposition
+          description: >-
+            Untere Positionsgrenze in Prozent. Sie ist das Ziel für „Geschlossen“ und begrenzt
+            tiefere Sollwerte. 0 % entspricht vollständig geschlossen. Kleiner oder gleich der
+            oberen Grenze einstellen.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        maximum_position:
+          name: Maximale Fahrposition
+          description: >-
+            Obere Positionsgrenze in Prozent. „Ganz offen“ und höhere Sollwerte werden auf diesen
+            Wert begrenzt. 100 % entspricht vollständig geöffnet. Auch die Alarmziele verwenden
+            diese Grenze.
+          default: 100
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        shading_position:
+          name: Beschattungshöhe (fest)
+          description: >-
+            Feste Öffnung bei Beschattung in Prozent. Sie dient auch als Ersatz, wenn die dynamische
+            Höhenquelle keinen verwendbaren Wert liefert.
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        use_dynamic_shading_position:
+          name: Dynamische Beschattungshöhe verwenden
+          description: >-
+            Aktivieren, um die Beschattungshöhe aus einer Entität zu übernehmen. Änderungen der
+            Quelle lösen eine neue Auswertung aus. Ausgeschaltet gilt die feste Beschattungshöhe.
+          default: false
+          selector:
+            boolean:
+
+        dynamic_shading_position_entity:
+          name: Dynamische Beschattungshöhe (optional)
+          description: >-
+            Wähle eine Zahlenquelle mit der gewünschten Öffnung in Prozent. Der Wert wird gerundet
+            und auf die Positionsgrenzen begrenzt. Ohne gültigen Wert gilt die feste
+            Beschattungshöhe.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+                - domain: number
+                - domain: sensor
+
+        privacy_position:
+          name: Position bei Sichtschutz
+          description: >-
+            Öffnung in Prozent für alle Regeln mit dem Ziel „Sichtschutz“. Die Lamellenstellung wird
+            separat festgelegt. Kleinere Werte senken die Abdeckung weiter ab.
+          default: 15
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        open_tilt:
+          name: Lamellenposition offen
+          description: >-
+            Lamellenwert in Prozent für „Lamellen offen“ und die Öffnung durch die Übergangsregel.
+            Prüfe am Antrieb, welcher Wert der gewünschten offenen Stellung entspricht.
+          default: 100
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        closed_tilt:
+          name: Lamellenposition geschlossen
+          description: >-
+            Lamellenwert in Prozent für die Stellung „Geschlossen“. Die Höhe bestimmt die untere
+            Positionsgrenze. Ohne Lamellenrückmeldung entfällt dieser Schritt.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        shading_tilt:
+          name: Lamellenposition Beschattung (fest)
+          description: >-
+            Fester Lamellenwert in Prozent für „Beschattung“. Er gilt auch dann, wenn die optionale
+            Quelle für den Winkel keinen Zahlenwert liefert.
+          default: 35
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        shading_tilt_entity:
+          name: Dynamische Lamellenposition Beschattung (optional)
+          description: >-
+            Optionale Zahlenquelle für die Beschattungslamellen in Prozent. Die Automation liest den
+            Wert bei der nächsten Auswertung ein. Eine Änderung allein löst keine Fahrt aus.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+                - domain: number
+                - domain: sensor
+
+        privacy_tilt:
+          name: Lamellenposition Sichtschutz (fest)
+          description: >-
+            Fester Lamellenwert in Prozent für „Sichtschutz“. Wähle eine Stellung, die bei
+            eingeschaltetem Raumlicht den gewünschten Sichtschutz bietet. Dieser Wert dient auch als
+            Ersatz für die optionale Quelle.
+          default: 10
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+
+        privacy_tilt_entity:
+          name: Dynamische Lamellenposition Sichtschutz (optional)
+          description: >-
+            Optionale Zahlenquelle für die Sichtschutzlamellen in Prozent. Sie wird bei der nächsten
+            Auswertung berücksichtigt. Ohne gültigen Zahlenwert gilt der feste Lamellenwert.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+                - domain: number
+                - domain: sensor
+
+    uebergangsoptimierung:
+      name: "🔄 Übergangsoptimierung"
+      icon: mdi:swap-horizontal
+      collapsed: false
+      input:
+        soon_shading_entities:
+          name: Bald Beschattung
+          description: >-
+            Ein aktives Signal kündigt Beschattung an. Wenn die helle Tagesregel sonst hochfahren
+            würde, greift das gewählte Übergangsverhalten. Bei gleichzeitig angekündigtem
+            Sichtschutz hat dieser Vorrang.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+        soon_privacy_entities:
+          name: Bald Sichtschutz
+          description: >-
+            Ein aktives Signal kündigt Sichtschutz an. In beiden Halteoptionen bleiben Höhe und
+            Lamellen unverändert, auch bei Licht. Bereits offene Lamellen schließen erst mit einem
+            entsprechenden Ziel.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+
+        transition_behavior:
+          name: Verhalten bei aktivem Übergang
+          description: >-
+            Gilt vor einer Aufwärtsfahrt bei „Normal hell“. Beide Halteoptionen stoppen die geplante
+            Öffnung. Bei Beschattung kann „Position halten, Lamellen öffnen“ die Lamellen auch ohne
+            Licht öffnen. Bei angekündigtem Sichtschutz halten beide den Winkel. Die direkte Option
+            fährt sofort zum künftigen Ziel. „Deaktiviert“ ignoriert Vorankündigungen.
+          default: "Position halten, Lamellen öffnen"
+          selector:
+            select:
+              options:
+                - "Deaktiviert"
+                - "Position und Lamellen beibehalten"
+                - "Position halten, Lamellen öffnen"
+                - "Gleich in zukünftige Stellung fahren"
+
+    diagnose:
+      name: "🔎 Diagnose"
+      icon: mdi:text-box-search-outline
+      collapsed: false
+      input:
+        diagnostic_text:
+          name: Diagnoseausgabe
+          description: >-
+            Wähle einen eigenen Texthelfer mit 255 Zeichen je Abdeckung. Er zeigt den Auslöser, die
+            entscheidende Regel und je nach Ablauf das Ziel, den Abschluss oder den Grund für das
+            Halten.
+          selector:
+            entity:
+              filter:
+                domain: input_text
+
+        movement_request_counter:
+          name: Optionaler Bewegungsanforderungszähler
+          description: >-
+            Optionaler Zähler je Abdeckung. Er erhöht sich bei einem neuen Bewegungsauftrag, auch
+            wenn nur die Lamellen verstellt werden. Er zählt keine bestätigten Endlagen.
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: counter
+
+        position_tolerance:
+          name: Positionstoleranz
+          description: >-
+            Zulässige Abweichung der Höhe in Prozentpunkten. Bei 3 Punkten und einem Ziel von 30 %
+            wird von 27 bis 33 % keine Höhenkorrektur angefordert.
+          default: 3
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 1
+
+        tilt_tolerance:
+          name: Toleranz der Lamellenposition
+          description: >-
+            Zulässige Abweichung der Lamellen in Prozentpunkten. Eine Korrektur erfolgt erst bei
+            größerer Differenz. Erhöhe den Wert bei ungenauer Winkelrückmeldung.
+          default: 3
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 1
+
+        travel_timeout:
+          name: Timeout Positionsfahrt
+          description: >-
+            Maximale Wartezeit auf die Zielhöhe. Wähle etwas mehr als die längste vollständige Fahrt
+            einschließlich Rückmeldung. Bei verfehltem Ziel erscheint eine Diagnose.
+          default:
+            minutes: 1
+          selector:
+            duration:
+
+        tilt_timeout:
+          name: Timeout Lamellenfahrt
+          description: >-
+            Maximale Wartezeit auf die gewünschte Lamellenstellung. Berücksichtige die Verstellzeit
+            und die Verzögerung der Rückmeldung. Ohne Lamellensteuerung entfällt diese Wartezeit.
+          default:
+            seconds: 20
+          selector:
+            duration:
+
+        settle_seconds:
+          name: Beruhigungszeit zwischen Position und Lamellenposition
+          description: >-
+            Wartezeit in Sekunden, damit sich die Rückmeldung nach einer Bewegung stabilisiert. Sie
+            wirkt zwischen Höhenfahrt und Lamellenverstellung sowie vor der abschließenden
+            Schutzzeit.
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 1
+              unit_of_measurement: s
+
+trigger_variables:
+  trigger_cover_id: !input cover_entity
+  trigger_lock_id: !input executor_lock
+  trigger_manual_guard: !input manual_guard_seconds
+
+trigger:
+  - platform: homeassistant
+    event: start
+    id: startup
+  - platform: state
+    entity_id: !input house_mode_entity
+    id: house_mode
+  - platform: state
+    entity_id: !input operating_mode_entity
+    id: operating_mode
+  - platform: state
+    entity_id: !input room_override_entity
+    id: room_override
+  - platform: state
+    entity_id: !input brand_alarm_entity
+    id: brand
+  - platform: state
+    entity_id: !input wind_alarm_entity
+    id: wind
+  - platform: state
+    entity_id: !input shading_required_entity
+    id: shading
+  - platform: state
+    entity_id: !input privacy_required_entity
+    to: ["on", "off"]
+    id: privacy
+  - platform: state
+    entity_id: !input light_entities
+    id: light
+  - platform: state
+    entity_id: !input brightness_entities
+    to: "off"
+    id: brightness
+  - platform: state
+    entity_id: !input brightness_entities
+    to: "on"
+    for:
+      seconds: 1
+    id: brightness
+  - platform: state
+    entity_id: !input soon_shading_entities
+    id: soon_shading
+  - platform: state
+    entity_id: !input soon_privacy_entities
+    id: soon_privacy
+  - platform: event
+    event_type: state_changed
+    event_data:
+      entity_id: !input dynamic_shading_position_entity
+    id: dynamic_shading_position
+  - platform: state
+    entity_id: !input contact_entities
+    id: contact
+  - platform: state
+    entity_id: !input manual_trigger_entities
+    from: "off"
+    to: "on"
+    id: manual_input
+  - platform: template
+    value_template: >
+      {{ states(trigger_cover_id) in ['opening', 'closing']
+         and is_state(trigger_lock_id, 'off') }}
+    id: cover
+
+condition: []
+
+action:
+  - variables:
+      cover_id: !input cover_entity
+      house_id: !input house_mode_entity
+      operation_id: !input operating_mode_entity
+      override_id: !input room_override_entity
+      brand_id: !input brand_alarm_entity
+      wind_id: !input wind_alarm_entity
+      contacts: !input contact_entities
+      manual_inputs: !input manual_trigger_entities
+      lock_id: !input executor_lock
+      shading_id: !input shading_required_entity
+      privacy_id: !input privacy_required_entity
+      lights: !input light_entities
+      light_tilt_rule: !input use_light_tilt_rule
+      brightness_inputs: !input brightness_entities
+      soon_shading_inputs: !input soon_shading_entities
+      soon_privacy_inputs: !input soon_privacy_entities
+      transition_behavior_cfg: !input transition_behavior
+      diag_id: !input diagnostic_text
+      movement_request_counter_id: !input movement_request_counter
+
+      manual_detection_mode_cfg: !input manual_detection_mode
+      reset_manual_sleep: !input reset_manual_at_sleep
+      manual_guard: !input manual_guard_seconds
+      brand_target_cfg: !input brand_alarm_target
+      wind_target_cfg: !input wind_alarm_target
+      contact_use_pos: !input contact_use_min_position
+      contact_min_pos: !input contact_min_position
+      contact_use_tilt: !input contact_use_min_tilt
+      contact_min_tilt: !input contact_min_tilt
+      contact_normal: !input contact_in_normal
+      contact_morning: !input contact_in_morning
+      contact_evening: !input contact_in_evening
+      contact_sleep: !input contact_in_sleep
+      normal_hell_cfg: !input normal_hell_target
+      normal_dark_cfg: !input normal_dark_target
+      morning_cfg: !input morning_target
+      close_evening: !input close_at_evening
+      floor_id: !input floor_reset_entity
+      evening_cfg: !input evening_target
+      sleep_cfg: !input sleep_target
+      reset_policy: !input room_override_reset_policy
+      min_pos: !input minimum_position
+      max_pos: !input maximum_position
+      shading_pos_fixed: !input shading_position
+      dynamic_shading_enabled: !input use_dynamic_shading_position
+      dynamic_shading_entity: !input dynamic_shading_position_entity
+      privacy_pos: !input privacy_position
+      tilt_open: !input open_tilt
+      tilt_closed: !input closed_tilt
+      tilt_shading_fixed: !input shading_tilt
+      tilt_shading_entity: !input shading_tilt_entity
+      tilt_privacy_fixed: !input privacy_tilt
+      tilt_privacy_entity: !input privacy_tilt_entity
+      pos_tol: !input position_tolerance
+      tilt_tol: !input tilt_tolerance
+      settle: !input settle_seconds
+
+
+  - choose:
+      - conditions: >
+          {{ trigger.id == 'startup'
+             or (is_state(lock_id, 'on')
+                 and states(cover_id) not in ['opening', 'closing']) }}
+        sequence:
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - delay: 1
+
+  - choose:
+      - conditions: >
+          {{ trigger.id == 'cover' and is_state(lock_id, 'off') }}
+        sequence:
+          - variables:
+              external_lock_age: >
+                {{ as_timestamp(now())
+                   - as_timestamp(states[lock_id].last_changed) }}
+              external_guard_remaining: >
+                {{ [0, (manual_guard | int)
+                       - (external_lock_age | float(0))] | max | round(0, 'ceil') }}
+          - choose:
+              - conditions: "{{ external_guard_remaining | int > 0 }}"
+                sequence:
+                  - delay:
+                      seconds: "{{ external_guard_remaining | int }}"
+          - delay:
+              milliseconds: 250
+          - choose:
+              - conditions: >
+                  {{ manual_detection_mode_cfg in ['Soll-Ist', 'Hybrid']
+                     and is_state(lock_id, 'off')
+                     and states(cover_id) in ['opening', 'closing']
+                     and not is_state(operation_id, 'Manuell') }}
+                sequence:
+                  - service: input_select.select_option
+                    target:
+                      entity_id: "{{ operation_id }}"
+                    data:
+                      option: "Manuell"
+                  - service: input_text.set_value
+                    target:
+                      entity_id: "{{ diag_id }}"
+                    data:
+                      value: "P=MAN; Grund=Externe Bewegung"
+          - stop: "Externe Änderung der Abdeckung verarbeitet"
+
+  - choose:
+      - conditions: >
+          {{ trigger.id == 'manual_input'
+             and trigger.from_state is not none
+             and trigger.to_state is not none
+             and trigger.from_state.state == 'off'
+             and trigger.to_state.state == 'on'
+             and manual_detection_mode_cfg in ['Direkte Eingänge', 'Hybrid']
+             and not is_state(operation_id, 'Manuell') }}
+        sequence:
+          - choose:
+              - conditions: "{{ states(cover_id) in ['opening', 'closing'] }}"
+                sequence:
+                  - service: cover.stop_cover
+                    target:
+                      entity_id: "{{ cover_id }}"
+          - service: input_select.select_option
+            target:
+              entity_id: "{{ operation_id }}"
+            data:
+              option: "Manuell"
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 5
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P=MAN; Grund=Tasterflanke"
+          - stop: "Direkte manuelle Bedienung verarbeitet"
+
+  # Ein Aufruf, damit ein Neustart durch die Betriebsart den Raumreset nicht überspringt.
+  - if:
+      - condition: trigger
+        id: house_mode
+      - condition: template
+        value_template: >
+          {{ trigger.from_state is not none and trigger.to_state is not none
+             and trigger.from_state.state not in ['unknown','unavailable','']
+             and trigger.to_state.state not in ['unknown','unavailable','']
+             and trigger.from_state.state != trigger.to_state.state }}
+    then:
+      - variables:
+          entering_evening: "{{ trigger.to_state.state == 'Ruhe/Abend' }}"
+          entering_sleep: "{{ trigger.to_state.state == 'Schlaf' }}"
+          leaving_sleep: "{{ trigger.from_state.state == 'Schlaf' }}"
+          reset_now: >
+            {{ reset_policy == 'Bei jedem Hausmoduswechsel'
+               or (entering_evening and reset_policy in
+                   ['Bei Ruhe/Abend-Beginn','Bei Ruhe/Abend- und Schlafbeginn'])
+               or (entering_sleep and reset_policy in
+                   ['Bei Schlafbeginn','Bei Ruhe/Abend- und Schlafbeginn'])
+               or (leaving_sleep and reset_policy == 'Bei Schlafende') }}
+          reset_ids: >
+            {% set ids = [] %}
+            {% if entering_sleep and reset_manual_sleep and is_state(operation_id, 'Manuell') %}
+              {% set ids = ids + [operation_id] %}
+            {% endif %}
+            {% if reset_now and has_value(override_id) and not is_state(override_id, 'Automatik')
+                  and 'Automatik' in (state_attr(override_id, 'options') or []) %}
+              {% set ids = ids + [override_id] %}
+            {% endif %}
+            {% if entering_sleep and floor_id and has_value(floor_id)
+                  and not is_state(floor_id, 'Automatik')
+                  and 'Automatik' in (state_attr(floor_id, 'options') or []) %}
+              {% set ids = ids + [floor_id] %}
+            {% endif %}
+            {{ ids | unique | list }}
+      - if:
+          - condition: template
+            value_template: "{{ reset_ids | count > 0 }}"
+        then:
+          - service: input_select.select_option
+            target:
+              entity_id: "{{ reset_ids }}"
+            data:
+              option: "Automatik"
+
+  - variables:
+      house: "{{ states(house_id) }}"
+      operation: "{{ states(operation_id) }}"
+      override: "{{ states(override_id) | trim }}"
+      cur_pos_raw: "{{ state_attr(cover_id, 'current_position') }}"
+      position_valid: "{{ cur_pos_raw is not none and is_number(cur_pos_raw) }}"
+      cur_pos: "{{ cur_pos_raw | int(0) if position_valid else 0 }}"
+      cur_tilt_raw: "{{ state_attr(cover_id, 'current_tilt_position') }}"
+      has_tilt: "{{ cur_tilt_raw is not none }}"
+      cur_tilt: "{{ cur_tilt_raw | int(0) }}"
+      lower: "{{ [min_pos | int, max_pos | int] | min }}"
+      upper: "{{ [min_pos | int, max_pos | int] | max }}"
+      contact_min_pos_effective: >
+        {{ [[contact_min_pos | int, lower | int] | max, upper | int] | min }}
+      privacy_pos_effective: >
+        {{ [[privacy_pos | int, lower | int] | max, upper | int] | min }}
+      tilt_open_effective: "{{ [0, [tilt_open | int, 100] | min] | max }}"
+      tilt_closed_effective: "{{ [0, [tilt_closed | int, 100] | min] | max }}"
+      contact_min_tilt_effective: "{{ [0, [contact_min_tilt | int, 100] | min] | max }}"
+      brand_on: "{{ is_state(brand_id, 'on') }}"
+      wind_on: "{{ is_state(wind_id, 'on') }}"
+      contact_invalid: >
+        {{ contacts | count > 0
+           and expand(contacts) | selectattr('state', 'in', ['unknown', 'unavailable'])
+               | list | count > 0 }}
+      contact_open: >
+        {{ contacts | count > 0
+           and expand(contacts) | selectattr('state', 'eq', 'on')
+               | list | count > 0 }}
+      contact_allowed: >
+        {{ (house == 'Normal' and contact_normal)
+           or (house == 'Morgen' and contact_morning)
+           or (house == 'Ruhe/Abend' and contact_evening)
+           or (house == 'Schlaf' and contact_sleep) }}
+      contact_active: "{{ contact_open and contact_allowed }}"
+      daylight: >
+        {{ brightness_inputs | count > 0
+           and expand(brightness_inputs) | selectattr('state', 'eq', 'on')
+               | list | count > 0 }}
+      brightness_valid: >
+        {{ daylight or (expand(brightness_inputs) | selectattr('state','eq','off')
+           | list | count) == (brightness_inputs | count) }}
+      privacy_valid: "{{ states(privacy_id) in ['on','off'] }}"
+      privacy_on: "{{ is_state(privacy_id, 'on') }}"
+      light_on: >
+        {{ light_tilt_rule and daylight and lights | count > 0
+           and expand(lights) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+      shading_on: "{{ is_state(shading_id, 'on') }}"
+      soon_shading_on: >
+        {{ soon_shading_inputs | count > 0
+           and expand(soon_shading_inputs) | selectattr('state', 'eq', 'on')
+               | list | count > 0 }}
+      soon_privacy_on: >
+        {{ soon_privacy_inputs | count > 0
+           and expand(soon_privacy_inputs) | selectattr('state', 'eq', 'on')
+               | list | count > 0 }}
+      dynamic_shading_valid: >
+        {{ dynamic_shading_enabled
+           and dynamic_shading_entity not in ['', none]
+           and states(dynamic_shading_entity) not in
+               ['unknown', 'unavailable', 'none', ''] }}
+      shading_position_effective: >
+        {% set raw = states(dynamic_shading_entity) | float(shading_pos_fixed)
+           if dynamic_shading_valid else shading_pos_fixed | float %}
+        {{ [[raw, lower | int] | max, upper | int] | min | round(0) }}
+      tilt_shading: >
+        {% set valid = tilt_shading_entity not in ['', none]
+           and states(tilt_shading_entity) not in ['unknown','unavailable','none',''] %}
+        {% set raw = states(tilt_shading_entity) | float(tilt_shading_fixed)
+           if valid else tilt_shading_fixed | float %}
+        {{ [0, [raw, 100] | min] | max | round(0) }}
+      tilt_privacy: >
+        {% set valid = tilt_privacy_entity not in ['', none]
+           and states(tilt_privacy_entity) not in ['unknown','unavailable','none',''] %}
+        {% set raw = states(tilt_privacy_entity) | float(tilt_privacy_fixed)
+           if valid else tilt_privacy_fixed | float %}
+        {{ [0, [raw, 100] | min] | max | round(0) }}
+
+  - variables:
+      winner: >
+        {% if brand_on %}Brandalarm
+        {% elif wind_on %}Windalarm
+        {% elif contact_invalid %}Kontaktstatus unbekannt
+        {% elif contact_active %}Kontakt
+        {% elif operation == 'Manuell' %}Manuell
+        {% elif house == 'Schlaf' %}Schlaf
+        {% elif house == 'Ruhe/Abend' and close_evening %}Abendschließung
+        {% elif not brightness_valid or house not in ['Normal','Morgen','Ruhe/Abend'] %}Sensordaten fehlen
+        {% elif house == 'Ruhe/Abend' and override not in
+           ['Automatik', 'unknown', 'unavailable', ''] %}Benutzerzustand/Raumoverride
+        {% elif house == 'Ruhe/Abend' %}Ruhe/Abend
+        {% elif house == 'Morgen' %}Morgen
+        {% elif house == 'Normal' and not daylight %}Normal dunkel
+        {% elif house == 'Normal' and override not in
+           ['Automatik', 'unknown', 'unavailable', ''] %}Benutzerzustand/Raumoverride
+        {% elif not privacy_valid %}Sensordaten fehlen
+        {% elif house == 'Normal' and privacy_on %}Sichtschutz
+        {% elif house == 'Normal' and shading_on %}Beschattung
+        {% else %}Normal hell
+        {% endif %}
+
+      priority: >
+        {% if winner == 'Brandalarm' %}100
+        {% elif winner == 'Windalarm' %}90
+        {% elif winner in ['Kontakt', 'Kontaktstatus unbekannt'] %}80
+        {% elif winner == 'Manuell' %}70
+        {% elif winner == 'Schlaf' %}60
+        {% elif winner == 'Abendschließung' %}56
+        {% elif winner == 'Sensordaten fehlen' %}0
+        {% elif winner == 'Ruhe/Abend' %}50
+        {% elif winner == 'Morgen' %}45
+        {% elif winner == 'Normal dunkel' %}40
+        {% elif winner == 'Benutzerzustand/Raumoverride' %}{{ 55 if house == 'Ruhe/Abend' else 30 }}
+        {% elif winner == 'Sichtschutz' %}20
+        {% elif winner == 'Beschattung' %}15
+        {% else %}10
+        {% endif %}
+
+      mode_target: >
+        {% if winner == 'Brandalarm' %}
+          {{ brand_target_cfg }}
+        {% elif winner == 'Windalarm' %}{{ wind_target_cfg }}
+        {% elif winner in ['Manuell', 'Kontaktstatus unbekannt'] %}Keine Änderung
+        {% elif winner == 'Schlaf' %}{{ sleep_cfg }}
+        {% elif winner == 'Abendschließung' %}Geschlossen
+        {% elif winner == 'Sensordaten fehlen' %}Keine Änderung
+        {% elif winner == 'Ruhe/Abend' %}{{ evening_cfg if daylight else 'Keine Änderung' }}
+        {% elif winner == 'Morgen' %}
+          {{ morning_cfg if daylight else 'Keine Änderung' }}
+        {% elif winner == 'Normal dunkel' %}{{ normal_dark_cfg }}
+        {% elif winner == 'Benutzerzustand/Raumoverride' %}{{ override }}
+        {% elif winner == 'Sichtschutz' %}Sichtschutz
+        {% elif winner == 'Beschattung' %}Beschattung
+        {% elif winner == 'Normal hell' %}{{ normal_hell_cfg }}
+        {% else %}Kontakt
+        {% endif %}
+
+      std_pos_needed: >
+        {{ mode_target in ['Ganz offen','Ganz offen + Lamellen offen','Beschattung','Sichtschutz','Geschlossen'] }}
+      std_tilt_needed: >
+        {{ mode_target in ['Lamellen offen','Ganz offen + Lamellen offen','Beschattung','Sichtschutz','Geschlossen'] }}
+      std_pos: >
+        {% if mode_target in ['Ganz offen', 'Ganz offen + Lamellen offen'] %}{{ upper }}
+        {% elif mode_target == 'Beschattung' %}{{ shading_position_effective }}
+        {% elif mode_target == 'Sichtschutz' %}{{ privacy_pos_effective }}
+        {% elif mode_target == 'Geschlossen' %}{{ lower }}
+        {% else %}{{ cur_pos }}
+        {% endif %}
+      std_tilt: >
+        {% if mode_target in ['Lamellen offen', 'Ganz offen + Lamellen offen'] %}{{ tilt_open_effective }}
+        {% elif mode_target == 'Beschattung' %}{{ tilt_shading }}
+        {% elif mode_target == 'Sichtschutz' %}{{ tilt_privacy }}
+        {% elif mode_target == 'Geschlossen' %}{{ tilt_closed_effective }}
+        {% else %}{{ cur_tilt }}
+        {% endif %}
+      contact_pos_needed: >
+        {{ winner == 'Kontakt' and contact_allowed and contact_use_pos
+           and (not position_valid or cur_pos < contact_min_pos_effective | int) }}
+      contact_tilt_needed: >
+        {{ winner == 'Kontakt' and contact_allowed and contact_use_tilt and has_tilt
+           and cur_tilt < contact_min_tilt_effective | int }}
+      base_pos_needed: >
+        {{ contact_pos_needed if winner == 'Kontakt' else std_pos_needed }}
+      base_tilt_needed: >
+        {{ contact_tilt_needed if winner == 'Kontakt'
+           else (std_tilt_needed and has_tilt) }}
+      base_target_pos: >
+        {% set raw = contact_min_pos_effective if winner == 'Kontakt' else std_pos %}
+        {{ [[raw | int, lower | int] | max, upper | int] | min }}
+      base_target_tilt: >
+        {{ contact_min_tilt_effective | int if winner == 'Kontakt' else std_tilt | int }}
+      opening_requested: >
+        {{ position_valid and winner == 'Normal hell' and mode_target != 'Sichtschutz' and base_pos_needed
+           and base_target_pos | int > cur_pos | int }}
+      transition_signal: >
+        {% if soon_privacy_on %}Bald Sichtschutz
+        {% elif soon_shading_on %}Bald Beschattung
+        {% else %}Kein Übergang
+        {% endif %}
+      transition_active: >
+        {{ opening_requested
+           and transition_behavior_cfg != 'Deaktiviert'
+           and (soon_shading_on or soon_privacy_on) }}
+      hold_for_privacy: >
+        {{ transition_active and soon_privacy_on
+           and transition_behavior_cfg != 'Gleich in zukünftige Stellung fahren' }}
+      open_tilt_for_shading: >
+        {{ transition_active and soon_shading_on and not soon_privacy_on
+           and not privacy_on and mode_target != 'Sichtschutz'
+           and (light_on or transition_behavior_cfg == 'Position halten, Lamellen öffnen') }}
+      pos_needed: >
+        {% if not transition_active %}{{ base_pos_needed }}
+        {% elif transition_behavior_cfg in
+             ['Position und Lamellen beibehalten', 'Position halten, Lamellen öffnen'] %}false
+        {% else %}true
+        {% endif %}
+      tilt_needed: >
+        {% if not transition_active %}{{ base_tilt_needed }}
+        {% elif hold_for_privacy %}false
+        {% else %}{{ has_tilt and (open_tilt_for_shading
+                     or transition_behavior_cfg == 'Gleich in zukünftige Stellung fahren') }}
+        {% endif %}
+      target_pos: >
+        {% if transition_active and transition_behavior_cfg == 'Gleich in zukünftige Stellung fahren' %}
+          {{ privacy_pos_effective | int if soon_privacy_on else shading_position_effective | int }}
+        {% elif transition_active %}{{ cur_pos | int }}
+        {% else %}{{ base_target_pos | int }}
+        {% endif %}
+      target_tilt_unblocked: >
+        {% if hold_for_privacy %}
+          {{ cur_tilt | int }}
+        {% elif open_tilt_for_shading %}
+          {{ tilt_open_effective | int }}
+        {% elif transition_active and transition_behavior_cfg == 'Gleich in zukünftige Stellung fahren' %}
+          {{ tilt_privacy | int if soon_privacy_on else tilt_shading | int }}
+        {% else %}{{ base_target_tilt | int }}
+        {% endif %}
+      contact_closing_block: >
+        {{ position_valid and contact_open and not contact_allowed and pos_needed
+           and target_pos | int < cur_pos | int }}
+      target_pos_effective: >
+        {{ cur_pos | int if contact_closing_block else target_pos | int }}
+      target_tilt: >
+        {{ cur_tilt | int if contact_closing_block else target_tilt_unblocked | int }}
+      move_pos: >
+        {{ pos_needed and not contact_closing_block
+           and ((not position_valid and winner in ['Brandalarm', 'Windalarm', 'Kontakt'])
+                or (position_valid and (cur_pos - target_pos_effective | int) | abs > pos_tol | int)) }}
+      move_tilt: >
+        {{ tilt_needed and not contact_closing_block
+           and (cur_tilt - target_tilt | int) | abs > tilt_tol | int }}
+      closing_requested: >
+        {{ move_pos and target_pos_effective | int < cur_pos | int }}
+      movement: >
+        {{ mode_target != 'Keine Änderung' and (move_pos or move_tilt) }}
+      trigger_name: >
+        {% set names = {
+          'startup':'Start',
+          'house_mode':'Hausmodus', 'operating_mode':'Betriebsart',
+          'room_override':'Benutzerzustand/Raumoverride', 'brand':'Brand', 'wind':'Wind',
+          'shading':'Beschattung', 'privacy':'Sichtschutz', 'light':'Licht',
+          'brightness':'Hell', 'soon_shading':'Bald Beschattung',
+          'soon_privacy':'Bald Sichtschutz',
+          'dynamic_shading_position':'Dynamische Höhe', 'contact':'Kontakt',
+          'manual_input':'Taster', 'cover':'Abdeckung'
+        } %}
+        {{ names.get(trigger.id, trigger.id | default('Unbekannt')) }}
+      movement_reason: >
+        {% if trigger.id == 'room_override' %}
+          Benutzerzustand/Raumoverride {{ trigger.to_state.state if trigger.to_state is defined and trigger.to_state else override }}
+        {% elif trigger.id == 'contact' %}
+          Kontakt {{ 'unbekannt' if contact_invalid else ('geöffnet' if contact_open else 'geschlossen') }}
+        {% elif trigger.id == 'brand' %}
+          Brand {{ 'EIN' if brand_on else 'AUS' }}
+        {% elif trigger.id == 'wind' %}
+          Wind {{ 'EIN' if wind_on else 'AUS' }}
+        {% elif trigger.id == 'shading' %}
+          Beschattung {{ 'EIN' if shading_on else 'AUS' }}
+        {% elif trigger.id == 'privacy' %}
+          Sichtschutz {{ 'EIN' if privacy_on else 'AUS' }}
+        {% elif trigger.id == 'light' %}
+          Licht {{ 'eingeschaltet' if light_on else 'geändert' }}
+        {% elif trigger.id == 'house_mode' %}
+          Hausmodus {{ house }}
+        {% elif trigger.id == 'operating_mode' %}
+          Betriebsart {{ operation }}
+        {% elif trigger.id == 'cover' %}
+          Manuelle Bewegung erkannt
+        {% elif trigger.id == 'brightness' %}
+          Hell {{ 'EIN' if daylight else 'AUS' }}
+        {% elif trigger.id in ['soon_shading', 'soon_privacy'] %}
+          {{ transition_signal }} geändert
+        {% elif trigger.id == 'startup' %}
+          Neustart
+        {% else %}
+          {{ trigger_name }} geändert
+        {% endif %}
+
+  - choose:
+      - conditions: >
+          {{ movement and movement_request_counter_id not in ['', none, 'unknown', 'unavailable'] }}
+        sequence:
+          - service: counter.increment
+            target:
+              entity_id: "{{ movement_request_counter_id }}"
+
+  - variables:
+      movement_number: >
+        {{ states(movement_request_counter_id) | int(0)
+           if movement_request_counter_id not in ['', none, 'unknown', 'unavailable'] else 0 }}
+      diagnostic_decision: >
+        {% if winner == 'Kontaktstatus unbekannt' %}
+          P=80; G=Kontakt; A=Halten; Grund=Kontaktstatus unbekannt
+        {% elif winner == 'Sensordaten fehlen' %}
+          P=0; G=Sensordaten fehlen; A=Halten; Hell={{ brightness_valid }}; Sichtschutz={{ privacy_valid }}
+        {% elif not position_valid and winner not in ['Brandalarm', 'Windalarm', 'Kontakt'] %}
+          P={{ priority }}; G={{ winner }}; A=Halten; Grund=Positionsstatus unbekannt
+        {% elif winner == 'Ruhe/Abend' and not daylight and mode_target == 'Keine Änderung' %}
+          P=50; G=Ruhe/Abend; A=Halten; Grund=Dunkel, keine automatische Wiederöffnung
+        {% elif contact_closing_block %}
+          P=80; G=Kontakt; A=Schließen gesperrt; IstP={{ cur_pos }}
+        {% elif winner == 'Kontakt' and not movement %}
+          P=80; G=Kontakt; A=Keine Fahrt
+        {% elif winner in ['Brandalarm', 'Windalarm'] and not movement %}
+          P=SICH; G={{ winner }}; A=Keine Fahrt
+        {% else %}
+          #{{ movement_number if movement else '-' }}; T={{ trigger_name }}; P={{ priority }}; G={{ winner }}; B={{ movement_reason }}; S={{ mode_target }}; U={{ transition_signal if transition_active else '-' }}; ZP={{ target_pos_effective }}; ZL={{ target_tilt }}; MP={{ 1 if move_pos else 0 }}; ML={{ 1 if move_tilt else 0 }}
+        {% endif %}
+
+  - if:
+      - condition: template
+        value_template: "{{ states(diag_id) != diagnostic_decision }}"
+    then:
+      - service: input_text.set_value
+        target:
+          entity_id: "{{ diag_id }}"
+        data:
+          value: "{{ (diagnostic_decision | string)[:250] }}"
+
+  - choose:
+      - conditions: >
+          {{ winner == 'Kontaktstatus unbekannt'
+             and states(cover_id) in ['opening', 'closing'] }}
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 5
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P=80; G=Kontakt; A=Halten; Grund=Kontaktstatus unbekannt"
+          - stop: "Kontaktstatus unbekannt; aktuelle Fahrt gestoppt"
+
+  - choose:
+      - conditions: >
+          {{ contact_open and not contact_allowed
+             and states(cover_id) == 'closing' }}
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 5
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P=80; G=Kontakt; A=Schließfahrt gestoppt"
+          - stop: "Offener Kontakt blockiert Schließfahrt"
+
+  - choose:
+      - conditions: >
+          {{ not position_valid and winner not in ['Brandalarm', 'Windalarm', 'Kontakt'] }}
+        sequence:
+          - choose:
+              - conditions: "{{ states(cover_id) in ['opening', 'closing'] }}"
+                sequence:
+                  - service: cover.stop_cover
+                    target:
+                      entity_id: "{{ cover_id }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P={{ priority }}; G={{ winner }}; A=Halten; Grund=Positionsstatus unbekannt"
+          - stop: "Istposition unbekannt; Komfortfahrt unterdrückt"
+
+  - choose:
+      - conditions: "{{ not movement }}"
+        sequence:
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - stop: "Keine Fahrt erforderlich"
+
+  - service: input_boolean.turn_on
+    target:
+      entity_id: "{{ lock_id }}"
+
+  # 1. Positionsfahrt. Erst nach erfolgreicher Prüfung darf die Lamellenfahrt beginnen.
+  - choose:
+      - conditions: "{{ move_pos }}"
+        sequence:
+          - choose:
+              - conditions: "{{ states(cover_id) in ['opening', 'closing'] }}"
+                sequence:
+                  - service: cover.stop_cover
+                    target:
+                      entity_id: "{{ cover_id }}"
+                  - delay:
+                      milliseconds: 300
+          - service: cover.set_cover_position
+            target:
+              entity_id: "{{ cover_id }}"
+            data:
+              position: "{{ target_pos_effective | int }}"
+          - wait_template: >
+              {% set p = state_attr(cover_id, 'current_position') %}
+              {% set reached = p is not none
+                   and (p | int - target_pos_effective | int) | abs <= pos_tol | int %}
+              {% set fire = is_state(brand_id, 'on') and winner != 'Brandalarm' %}
+              {% set storm = is_state(wind_id, 'on') and winner not in ['Brandalarm', 'Windalarm'] %}
+              {% set opened = contacts | count > 0
+                   and expand(contacts) | selectattr('state', 'eq', 'on') | list | count > 0 %}
+              {% set contact_new = opened and priority | int < 80
+                   and states(cover_id) == 'closing' %}
+              {{ reached or fire or storm or contact_new }}
+            timeout: !input travel_timeout
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+
+  - variables:
+      fire_after_position: "{{ is_state(brand_id, 'on') and winner != 'Brandalarm' }}"
+      wind_after_position: >
+        {{ is_state(wind_id, 'on') and winner not in ['Brandalarm', 'Windalarm'] }}
+      contact_open_after_position: >
+        {{ contacts | count > 0
+           and expand(contacts) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+      contact_after_position: >
+        {{ contact_open_after_position and priority | int < 80
+           and closing_requested }}
+      safety_after_position: >
+        {{ fire_after_position or wind_after_position or contact_after_position }}
+      actual_pos_after_position_raw: "{{ state_attr(cover_id, 'current_position') }}"
+      actual_pos_after_position_valid: "{{ actual_pos_after_position_raw is not none and is_number(actual_pos_after_position_raw) }}"
+      actual_pos_after_position: "{{ actual_pos_after_position_raw | int(-1) if actual_pos_after_position_valid else -1 }}"
+      position_failed_now: >
+        {{ move_pos and (not actual_pos_after_position_valid
+           or (actual_pos_after_position | int - target_pos_effective | int) | abs > pos_tol | int) }}
+
+  - choose:
+      - conditions: "{{ safety_after_position }}"
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - delay:
+              milliseconds: 300
+          - variables:
+              emergency_winner: >
+                {% if is_state(brand_id, 'on') %}Brandalarm
+                {% elif is_state(wind_id, 'on') %}Windalarm
+                {% else %}Kontakt
+                {% endif %}
+              emergency_mode: >
+                {% if emergency_winner == 'Brandalarm' %}{{ brand_target_cfg }}
+                {% elif emergency_winner == 'Windalarm' %}{{ wind_target_cfg }}
+                {% else %}Kontakt
+                {% endif %}
+              emergency_cur_pos_raw: "{{ state_attr(cover_id, 'current_position') }}"
+              emergency_pos_valid: "{{ emergency_cur_pos_raw is not none and is_number(emergency_cur_pos_raw) }}"
+              emergency_cur_pos: "{{ emergency_cur_pos_raw | int(0) if emergency_pos_valid else 0 }}"
+              emergency_cur_tilt_raw: "{{ state_attr(cover_id, 'current_tilt_position') }}"
+              emergency_tilt_valid: "{{ emergency_cur_tilt_raw is not none and is_number(emergency_cur_tilt_raw) }}"
+              emergency_cur_tilt: "{{ emergency_cur_tilt_raw | int(0) if emergency_tilt_valid else 0 }}"
+              emergency_pos_needed: >
+                {{ (emergency_winner == 'Kontakt' and contact_allowed and contact_use_pos
+                    and (not emergency_pos_valid or emergency_cur_pos | int < contact_min_pos_effective | int))
+                   or emergency_mode in ['Ganz offen', 'Ganz offen + Lamellen offen', 'Beschattung', 'Sichtschutz', 'Geschlossen'] }}
+              emergency_tilt_needed: >
+                {{ has_tilt and
+                   ((emergency_winner == 'Kontakt' and contact_allowed and contact_use_tilt
+                     and emergency_cur_tilt | int < contact_min_tilt_effective | int)
+                    or emergency_mode in ['Lamellen offen', 'Ganz offen + Lamellen offen', 'Beschattung', 'Sichtschutz', 'Geschlossen']) }}
+              emergency_target_pos: >
+                {% if emergency_winner == 'Kontakt' %}{{ contact_min_pos_effective | int }}
+                {% elif emergency_mode in ['Ganz offen', 'Ganz offen + Lamellen offen'] %}{{ upper | int }}
+                {% elif emergency_mode == 'Beschattung' %}{{ shading_position_effective | int }}
+                {% elif emergency_mode == 'Sichtschutz' %}{{ privacy_pos_effective | int }}
+                {% elif emergency_mode == 'Geschlossen' %}{{ lower | int }}
+                {% else %}{{ emergency_cur_pos | int }}
+                {% endif %}
+              emergency_target_tilt: >
+                {% if emergency_winner == 'Kontakt' %}{{ contact_min_tilt_effective | int }}
+                {% elif emergency_mode in ['Lamellen offen', 'Ganz offen + Lamellen offen'] %}{{ tilt_open_effective | int }}
+                {% elif emergency_mode == 'Beschattung' %}{{ tilt_shading | int }}
+                {% elif emergency_mode == 'Sichtschutz' %}{{ tilt_privacy | int }}
+                {% elif emergency_mode == 'Geschlossen' %}{{ tilt_closed_effective | int }}
+                {% else %}{{ emergency_cur_tilt | int }}
+                {% endif %}
+              emergency_move_pos: >
+                {{ emergency_pos_needed and (not emergency_pos_valid
+                   or (emergency_cur_pos | int - emergency_target_pos | int) | abs > pos_tol | int) }}
+              emergency_move_tilt: >
+                {{ emergency_tilt_needed and (not emergency_tilt_valid
+                   or (emergency_cur_tilt | int - emergency_target_tilt | int) | abs > tilt_tol | int) }}
+              emergency_action: >
+                {{ 'Fahrt' if emergency_move_pos or emergency_move_tilt else 'Stopp' }}
+          - choose:
+              - conditions: >
+                  {{ emergency_move_pos }}
+                sequence:
+                  - service: cover.set_cover_position
+                    target:
+                      entity_id: "{{ cover_id }}"
+                    data:
+                      position: "{{ emergency_target_pos | int }}"
+                  - wait_template: >
+                      {% set p = state_attr(cover_id, 'current_position') %}
+                      {{ p is not none and
+                         (p | int - emergency_target_pos | int) | abs <= pos_tol | int }}
+                    timeout: !input travel_timeout
+                    continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - choose:
+              - conditions: >
+                  {{ emergency_move_tilt }}
+                sequence:
+                  - service: cover.set_cover_tilt_position
+                    target:
+                      entity_id: "{{ cover_id }}"
+                    data:
+                      tilt_position: "{{ emergency_target_tilt | int }}"
+          - wait_template: >
+              {% set t = state_attr(cover_id, 'current_tilt_position') %}
+              {{ not emergency_tilt_needed
+                 or (t is not none and is_number(t)
+                     and (t | int - emergency_target_tilt | int) | abs <= tilt_tol | int) }}
+            timeout: !input tilt_timeout
+            continue_on_timeout: true
+          - variables:
+              emergency_actual_pos_raw: "{{ state_attr(cover_id, 'current_position') }}"
+              emergency_actual_pos_valid: "{{ emergency_actual_pos_raw is not none and is_number(emergency_actual_pos_raw) }}"
+              emergency_position_ok: >
+                {{ not emergency_pos_needed or (emergency_actual_pos_valid
+                   and (emergency_actual_pos_raw | int - emergency_target_pos | int) | abs <= pos_tol | int) }}
+              emergency_actual_tilt_raw: "{{ state_attr(cover_id, 'current_tilt_position') }}"
+              emergency_actual_tilt_valid: "{{ emergency_actual_tilt_raw is not none and is_number(emergency_actual_tilt_raw) }}"
+              emergency_tilt_ok: >
+                {{ not emergency_tilt_needed or (emergency_actual_tilt_valid
+                   and (emergency_actual_tilt_raw | int - emergency_target_tilt | int) | abs <= tilt_tol | int) }}
+              emergency_result: >
+                {% if emergency_pos_needed and not emergency_position_ok %}
+                  {{ 'Positionsstatus unbekannt' if not emergency_actual_pos_valid else 'Positions-Timeout' }}
+                {% elif emergency_tilt_needed and not emergency_tilt_ok %}
+                  {{ 'Lamellenstatus unbekannt' if not emergency_actual_tilt_valid else 'Lamellen-Timeout' }}
+                {% elif emergency_move_pos or emergency_move_tilt %}Ziel erreicht
+                {% else %}Keine Fahrt
+                {% endif %}
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 10
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P=SICH; G={{ emergency_winner }}; A={{ emergency_result }}; ZP={{ emergency_target_pos }}; ZL={{ emergency_target_tilt }}"
+          - stop: "Höhere Priorität während der Positionsfahrt ausgeführt"
+
+      - conditions: "{{ position_failed_now and winner in ['Brandalarm', 'Windalarm'] }}"
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 5
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: >
+                P=SICH; G={{ winner }}; A={{ 'Positionsstatus unbekannt' if not actual_pos_after_position_valid else 'Positions-Timeout' }}; ZP={{ target_pos_effective }}; IstP={{ actual_pos_after_position_raw }}
+          - stop: "Sicherheits-Positionsziel nicht bestätigt"
+
+      - conditions: "{{ position_failed_now and winner not in ['Brandalarm', 'Windalarm'] }}"
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - service: input_select.select_option
+            target:
+              entity_id: "{{ operation_id }}"
+            data:
+              option: "Manuell"
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 5
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P=MAN; Grund=Positionsziel; ZP={{ target_pos_effective }}; IstP={{ actual_pos_after_position }}"
+          - stop: "Positionsziel nicht erreicht; Automatik auf Manuell"
+
+  # 2. Lamellenfahrt nur nach erfolgreicher Positionsphase.
+  - choose:
+      - conditions: >
+          {{ tilt_needed and has_tilt
+             and ((state_attr(cover_id, 'current_tilt_position') | int)
+                  - target_tilt | int) | abs > tilt_tol | int }}
+        sequence:
+          - service: cover.set_cover_tilt_position
+            target:
+              entity_id: "{{ cover_id }}"
+            data:
+              tilt_position: "{{ target_tilt | int }}"
+          - wait_template: >
+              {% set t = state_attr(cover_id, 'current_tilt_position') %}
+              {% set reached = t is not none
+                   and (t | int - target_tilt | int) | abs <= tilt_tol | int %}
+              {% set fire = is_state(brand_id, 'on') and winner != 'Brandalarm' %}
+              {% set storm = is_state(wind_id, 'on') and winner not in ['Brandalarm', 'Windalarm'] %}
+              {% set opened = contacts | count > 0
+                   and expand(contacts) | selectattr('state', 'eq', 'on') | list | count > 0 %}
+              {% set contact_new = opened and priority | int < 80
+                   and states(cover_id) == 'closing' %}
+              {{ reached or fire or storm or contact_new }}
+            timeout: !input tilt_timeout
+            continue_on_timeout: true
+
+  - variables:
+      fire_after_tilt: "{{ is_state(brand_id, 'on') and winner != 'Brandalarm' }}"
+      wind_after_tilt: >
+        {{ is_state(wind_id, 'on') and winner not in ['Brandalarm', 'Windalarm'] }}
+      contact_open_after_tilt: >
+        {{ contacts | count > 0
+           and expand(contacts) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+      contact_after_tilt: >
+        {{ contact_open_after_tilt and priority | int < 80
+           and closing_requested }}
+      safety_after_tilt: "{{ fire_after_tilt or wind_after_tilt or contact_after_tilt }}"
+      actual_tilt_after_tilt_raw: "{{ state_attr(cover_id, 'current_tilt_position') }}"
+      actual_tilt_after_tilt_valid: "{{ actual_tilt_after_tilt_raw is not none and is_number(actual_tilt_after_tilt_raw) }}"
+      actual_tilt_after_tilt: "{{ actual_tilt_after_tilt_raw | int(-1) if actual_tilt_after_tilt_valid else -1 }}"
+      tilt_failed_now: >
+        {{ move_tilt and has_tilt and (not actual_tilt_after_tilt_valid
+           or (actual_tilt_after_tilt | int - target_tilt | int) | abs > tilt_tol | int) }}
+
+  - choose:
+      - conditions: "{{ safety_after_tilt }}"
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - delay:
+              milliseconds: 300
+          - variables:
+              emergency_winner: >
+                {% if is_state(brand_id, 'on') %}Brandalarm
+                {% elif is_state(wind_id, 'on') %}Windalarm
+                {% else %}Kontakt
+                {% endif %}
+              emergency_mode: >
+                {% if emergency_winner == 'Brandalarm' %}{{ brand_target_cfg }}
+                {% elif emergency_winner == 'Windalarm' %}{{ wind_target_cfg }}
+                {% else %}Kontakt
+                {% endif %}
+              emergency_cur_pos_raw: "{{ state_attr(cover_id, 'current_position') }}"
+              emergency_pos_valid: "{{ emergency_cur_pos_raw is not none and is_number(emergency_cur_pos_raw) }}"
+              emergency_cur_pos: "{{ emergency_cur_pos_raw | int(0) if emergency_pos_valid else 0 }}"
+              emergency_cur_tilt_raw: "{{ state_attr(cover_id, 'current_tilt_position') }}"
+              emergency_tilt_valid: "{{ emergency_cur_tilt_raw is not none and is_number(emergency_cur_tilt_raw) }}"
+              emergency_cur_tilt: "{{ emergency_cur_tilt_raw | int(0) if emergency_tilt_valid else 0 }}"
+              emergency_pos_needed: >
+                {{ (emergency_winner == 'Kontakt' and contact_allowed and contact_use_pos
+                    and (not emergency_pos_valid or emergency_cur_pos | int < contact_min_pos_effective | int))
+                   or emergency_mode in ['Ganz offen', 'Ganz offen + Lamellen offen', 'Beschattung', 'Sichtschutz', 'Geschlossen'] }}
+              emergency_tilt_needed: >
+                {{ has_tilt and
+                   ((emergency_winner == 'Kontakt' and contact_allowed and contact_use_tilt
+                     and emergency_cur_tilt | int < contact_min_tilt_effective | int)
+                    or emergency_mode in ['Lamellen offen', 'Ganz offen + Lamellen offen', 'Beschattung', 'Sichtschutz', 'Geschlossen']) }}
+              emergency_target_pos: >
+                {% if emergency_winner == 'Kontakt' %}{{ contact_min_pos_effective | int }}
+                {% elif emergency_mode in ['Ganz offen', 'Ganz offen + Lamellen offen'] %}{{ upper | int }}
+                {% elif emergency_mode == 'Beschattung' %}{{ shading_position_effective | int }}
+                {% elif emergency_mode == 'Sichtschutz' %}{{ privacy_pos_effective | int }}
+                {% elif emergency_mode == 'Geschlossen' %}{{ lower | int }}
+                {% else %}{{ emergency_cur_pos | int }}
+                {% endif %}
+              emergency_target_tilt: >
+                {% if emergency_winner == 'Kontakt' %}{{ contact_min_tilt_effective | int }}
+                {% elif emergency_mode in ['Lamellen offen', 'Ganz offen + Lamellen offen'] %}{{ tilt_open_effective | int }}
+                {% elif emergency_mode == 'Beschattung' %}{{ tilt_shading | int }}
+                {% elif emergency_mode == 'Sichtschutz' %}{{ tilt_privacy | int }}
+                {% elif emergency_mode == 'Geschlossen' %}{{ tilt_closed_effective | int }}
+                {% else %}{{ emergency_cur_tilt | int }}
+                {% endif %}
+              emergency_move_pos: >
+                {{ emergency_pos_needed and (not emergency_pos_valid
+                   or (emergency_cur_pos | int - emergency_target_pos | int) | abs > pos_tol | int) }}
+              emergency_move_tilt: >
+                {{ emergency_tilt_needed and (not emergency_tilt_valid
+                   or (emergency_cur_tilt | int - emergency_target_tilt | int) | abs > tilt_tol | int) }}
+              emergency_action: >
+                {{ 'Fahrt' if emergency_move_pos or emergency_move_tilt else 'Stopp' }}
+          - choose:
+              - conditions: >
+                  {{ emergency_move_pos }}
+                sequence:
+                  - service: cover.set_cover_position
+                    target:
+                      entity_id: "{{ cover_id }}"
+                    data:
+                      position: "{{ emergency_target_pos | int }}"
+                  - wait_template: >
+                      {% set p = state_attr(cover_id, 'current_position') %}
+                      {{ p is not none and
+                         (p | int - emergency_target_pos | int) | abs <= pos_tol | int }}
+                    timeout: !input travel_timeout
+                    continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - choose:
+              - conditions: >
+                  {{ emergency_move_tilt }}
+                sequence:
+                  - service: cover.set_cover_tilt_position
+                    target:
+                      entity_id: "{{ cover_id }}"
+                    data:
+                      tilt_position: "{{ emergency_target_tilt | int }}"
+          - wait_template: >
+              {% set t = state_attr(cover_id, 'current_tilt_position') %}
+              {{ not emergency_tilt_needed
+                 or (t is not none and is_number(t)
+                     and (t | int - emergency_target_tilt | int) | abs <= tilt_tol | int) }}
+            timeout: !input tilt_timeout
+            continue_on_timeout: true
+          - variables:
+              emergency_actual_pos_raw: "{{ state_attr(cover_id, 'current_position') }}"
+              emergency_actual_pos_valid: "{{ emergency_actual_pos_raw is not none and is_number(emergency_actual_pos_raw) }}"
+              emergency_position_ok: >
+                {{ not emergency_pos_needed or (emergency_actual_pos_valid
+                   and (emergency_actual_pos_raw | int - emergency_target_pos | int) | abs <= pos_tol | int) }}
+              emergency_actual_tilt_raw: "{{ state_attr(cover_id, 'current_tilt_position') }}"
+              emergency_actual_tilt_valid: "{{ emergency_actual_tilt_raw is not none and is_number(emergency_actual_tilt_raw) }}"
+              emergency_tilt_ok: >
+                {{ not emergency_tilt_needed or (emergency_actual_tilt_valid
+                   and (emergency_actual_tilt_raw | int - emergency_target_tilt | int) | abs <= tilt_tol | int) }}
+              emergency_result: >
+                {% if emergency_pos_needed and not emergency_position_ok %}
+                  {{ 'Positionsstatus unbekannt' if not emergency_actual_pos_valid else 'Positions-Timeout' }}
+                {% elif emergency_tilt_needed and not emergency_tilt_ok %}
+                  {{ 'Lamellenstatus unbekannt' if not emergency_actual_tilt_valid else 'Lamellen-Timeout' }}
+                {% elif emergency_move_pos or emergency_move_tilt %}Ziel erreicht
+                {% else %}Keine Fahrt
+                {% endif %}
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 10
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P=SICH; G={{ emergency_winner }}; A={{ emergency_result }}; ZP={{ emergency_target_pos }}; ZL={{ emergency_target_tilt }}"
+          - stop: "Höhere Priorität während der Lamellenfahrt ausgeführt"
+
+      - conditions: "{{ tilt_failed_now and winner in ['Brandalarm', 'Windalarm'] }}"
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 5
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: >
+                P=SICH; G={{ winner }}; A={{ 'Lamellenstatus unbekannt' if not actual_tilt_after_tilt_valid else 'Lamellen-Timeout' }}; ZL={{ target_tilt }}; IstL={{ actual_tilt_after_tilt_raw }}
+          - stop: "Sicherheits-Lamellenziel nicht bestätigt"
+
+      - conditions: "{{ tilt_failed_now and winner not in ['Brandalarm', 'Windalarm'] }}"
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_id }}"
+          - service: input_select.select_option
+            target:
+              entity_id: "{{ operation_id }}"
+            data:
+              option: "Manuell"
+          - wait_template: >
+              {{ states(cover_id) not in ['opening', 'closing'] }}
+            timeout:
+              seconds: 5
+            continue_on_timeout: true
+          - delay:
+              seconds: "{{ settle | int }}"
+          - delay:
+              seconds: "{{ manual_guard | int }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ lock_id }}"
+          - service: input_text.set_value
+            target:
+              entity_id: "{{ diag_id }}"
+            data:
+              value: "P=MAN; Grund=Lamellenziel; ZL={{ target_tilt }}; IstL={{ actual_tilt_after_tilt }}"
+          - stop: "Lamellenziel nicht erreicht; Automatik auf Manuell"
+
+  - wait_template: >
+      {{ states(cover_id) not in ['opening', 'closing'] }}
+    timeout:
+      seconds: 10
+    continue_on_timeout: true
+  - delay:
+      seconds: "{{ settle | int }}"
+  - delay:
+      seconds: "{{ manual_guard | int }}"
+
+  - service: input_boolean.turn_off
+    target:
+      entity_id: "{{ lock_id }}"
+
+  - variables:
+      final_pos: "{{ state_attr(cover_id, 'current_position') | int(-1) }}"
+      final_tilt: "{{ state_attr(cover_id, 'current_tilt_position') | int(-1) }}"
+      diagnostic_final: >
+        {% if winner in ['Brandalarm', 'Windalarm'] %}
+          P=SICH; G={{ winner }}; A=Ziel erreicht; ZP={{ target_pos_effective }}; ZL={{ target_tilt }}; IstP={{ final_pos }}; IstL={{ final_tilt }}
+        {% else %}
+          #{{ movement_number }}; T={{ trigger_name }}; P=FERTIG; G={{ winner }}; B={{ movement_reason }}; S={{ mode_target }}; U={{ transition_signal if transition_active else '-' }}; ZP={{ target_pos_effective }}; ZL={{ target_tilt }}; IstP={{ final_pos }}; IstL={{ final_tilt }}
+        {% endif %}
+
+  - if:
+      - condition: template
+        value_template: "{{ states(diag_id) != (diagnostic_final | string)[:250] }}"
+    then:
+      - service: input_text.set_value
+        target:
+          entity_id: "{{ diag_id }}"
+        data:
+          value: "{{ (diagnostic_final | string)[:250] }}"
+
+mode: restart
+max_exceeded: warning
+trace:
+  stored_traces: 20
