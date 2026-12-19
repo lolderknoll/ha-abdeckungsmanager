@@ -39,7 +39,16 @@ Höhere Zahlen haben Vorrang. Die Signale für Helligkeit und Bedarf werden auß
 
 - **Kinderzimmer** – Morgenstellung „Geschlossen“ wählen. In Automatik bleibt die Abdeckung auch bei Tagesfreigabe geschlossen, wenn der Modus noch auf Morgen ist und sofern keine höherrangige Regel greift.
 - **Abends schließen** – „Bei Ruhe/Abend schließen“ aktivieren und die Raumvorgabe bei Schlafbeginn zurücksetzen. Ohne Abendschließung hält die Abendregel bei Dunkelheit die aktuelle Stellung. Weil z.B. Kinder wieder gweckt werden wenn im Nachbarraum sich die Abdeckungen bewegen.
-- **Licht und Sichtschutz** – „Position und Lamellen beibehalten“ wählen und die Lichtregel einschalten. Bei bevorstehender Beschattung kann Licht die Lamellen öffnen. Bei angekündigtem Sichtschutz bleibt der Winkel erhalten. Bereits offene Lamellen schließen erst, wenn ein entsprechendes Ziel aktiv wird.
+
+### Von der Beschattung zum abendlichen Sichtschutz
+
+Am späten Nachmittag verschwindet die Sonne hinter dem Nachbarhaus. Die Beschattung endet, aber es ist noch hell. Normalerweise würde der Raffstore jetzt ganz hochfahren und kurz darauf für den abendlichen Sichtschutz wieder herunterfahren. Die Übergangsregel vermeidet diesen Umweg.
+
+Wähle **„Position und Lamellen beibehalten“** und aktiviere die Lichtregel. Damit der Raffstore in der Beschattungsstellung bleibt, muss das Signal **„Bald Sichtschutz“ bereits beim Ende der Beschattung aktiv sein**.
+
+- **Sichtschutz angekündigt** – Höhe und Lamellenwinkel bleiben unverändert, auch wenn du im Raum das Licht einschaltest. Bereits offene Lamellen bleiben zunächst offen.
+- **Sichtschutz aktiv** – Der Raffstore fährt direkt aus der bisherigen Stellung auf die eingestellte Sichtschutzhöhe und stellt den gewünschten Lamellenwinkel ein. Das Raumlicht öffnet die Lamellen nicht.
+- **Nur Beschattung angekündigt** – Würde der Raffstore im hellen Normalbetrieb hochfahren, hält er seine Höhe. Eingeschaltetes Raumlicht kann jetzt die Lamellen öffnen. Sind beide Vorankündigungen aktiv, hat der Sichtschutz Vorrang.
 
 ## Diagnose und Grenzen
 
