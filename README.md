@@ -37,8 +37,8 @@ Höhere Zahlen haben Vorrang. Die Signale für Helligkeit und Bedarf werden auß
 
 ## Konfigurationsbeispiele
 
-- **Kinderzimmer** – Morgenstellung „Geschlossen“ wählen. In Automatik bleibt die Abdeckung auch bei Tagesfreigabe geschlossen, sofern keine höherrangige Regel greift.
-- **Abends schließen** – „Bei Ruhe/Abend schließen“ aktivieren und die Raumvorgabe bei Schlafbeginn zurücksetzen. Ohne Abendschließung hält die Abendregel bei Dunkelheit die aktuelle Stellung.
+- **Kinderzimmer** – Morgenstellung „Geschlossen“ wählen. In Automatik bleibt die Abdeckung auch bei Tagesfreigabe geschlossen, wenn der Modus noch auf Morgen ist und sofern keine höherrangige Regel greift.
+- **Abends schließen** – „Bei Ruhe/Abend schließen“ aktivieren und die Raumvorgabe bei Schlafbeginn zurücksetzen. Ohne Abendschließung hält die Abendregel bei Dunkelheit die aktuelle Stellung. Weil z.B. Kinder wieder gweckt werden wenn im Nachbarraum sich die Abdeckungen bewegen.
 - **Licht und Sichtschutz** – „Position und Lamellen beibehalten“ wählen und die Lichtregel einschalten. Bei bevorstehender Beschattung kann Licht die Lamellen öffnen. Bei angekündigtem Sichtschutz bleibt der Winkel erhalten. Bereits offene Lamellen schließen erst, wenn ein entsprechendes Ziel aktiv wird.
 
 ## Diagnose und Grenzen
