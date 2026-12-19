@@ -4,7 +4,7 @@
 
 ## Schnellstart
 
-1. [Blueprint herunterladen](abdeckungsmanager_v3_0_5.yaml) und als `/config/blueprints/automation/Eigene/abdeckungsmanager_v3_0_5.yaml` speichern. Der Blueprint nennt Home Assistant 2024.10.0 als Mindestversion.
+1. [Blueprint herunterladen](abdeckungsmanager_v3_0_5.yaml) und als `/config/blueprints/automation/abdeckungsmanager_v3_0_5.yaml` speichern. Der Blueprint nennt Home Assistant 2024.10.0 als Mindestversion.
 2. Automationen neu laden und eine Automation aus dem Blueprint erstellen. Zunächst nur eine Abdeckung einrichten. Eine bisherige Steuerung für dieselbe Abdeckung vor dem Wechsel deaktivieren.
 3. Die zehn Pflichtfelder gemäß Tabelle zuordnen. Für den Tagesbetrieb zusätzlich eine Tagesfreigabe auswählen. **Eine leere Liste gilt als dunkel.** Im Normalbetrieb führt das standardmäßig zum Schließen.
 4. Vor dem Aktivieren die Fahrgrenzen, Wind- und Brandziele und die Rückmeldung des Antriebs prüfen. Der Blueprint sendet Fahrbefehle direkt.
