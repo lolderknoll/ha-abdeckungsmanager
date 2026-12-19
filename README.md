@@ -1,6 +1,6 @@
 # Abdeckungsmanager für Home Assistant
 
-**V3.0.5** · [Blueprint öffnen](abdeckungsmanager_v3_0_5.yaml) · [Änderungen](CHANGELOG.md)
+**V3.0.5** · [In Home Assistant importieren](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Flolderknoll%2Fha-abdeckungsmanager%2Fblob%2Fmain%2Fabdeckungsmanager_v3_0_5.yaml) · [Blueprint öffnen](abdeckungsmanager_v3_0_5.yaml) · [Änderungen](CHANGELOG.md)
 
 ## Du bestimmst, wann – der Abdeckungsmanager entscheidet, wie
 
@@ -34,10 +34,20 @@ Du installierst den Blueprint einmal und erstellst **für jede Abdeckung eine ei
 
 ## Schnellstart
 
+### Direktimport
+
+1. Klicke auf **[Abdeckungsmanager V3.0.5 in Home Assistant importieren](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Flolderknoll%2Fha-abdeckungsmanager%2Fblob%2Fmain%2Fabdeckungsmanager_v3_0_5.yaml)**. Gib bei Bedarf die Adresse deiner Home-Assistant-Instanz an.
+2. Prüfe im Importdialog die Quelle und die Vorschau. Bestätige den Import. Damit ist die Vorlage verfügbar. Eine Automation für deinen Raffstore legst du anschließend selbst an.
+
+### Manuelle Installation als Alternative
+
 1. Öffne die [Blueprint-Datei](abdeckungsmanager_v3_0_5.yaml) und lade über **Download raw file** die YAML-Datei herunter. Der Blueprint gibt Home Assistant 2024.10.0 als Mindestversion an.
 2. Speichere die Datei beispielsweise unter `/config/blueprints/automation/abdeckungsmanager_v3_0_5.yaml`. Du kannst auch einen eigenen Unterordner verwenden. Lade die Automationen neu.
-3. Richte zunächst eine Abdeckung ein. Bereite die Helfer aus der Tabelle vor und erstelle aus dem Blueprint eine Automation. Übernimm die Schreibweise der Auswahlwerte genau.
-4. Prüfe vor dem Aktivieren die Tagesfreigabe, die Fahrgrenzen, die Rückmeldungen und die Ziele für Brand und Wind. Deaktiviere die bisherige Steuerung dieser Abdeckung vor dem Wechsel. **V3.0.5 sendet Fahrbefehle direkt.**
+
+### Erste Automation einrichten
+
+1. Richte zunächst eine Abdeckung ein. Bereite die Helfer aus der Tabelle vor und erstelle aus dem Blueprint eine Automation. Übernimm die Schreibweise der Auswahlwerte genau.
+2. Prüfe vor dem Aktivieren die Tagesfreigabe, die Fahrgrenzen, die Rückmeldungen und die Ziele für Brand und Wind. Deaktiviere die bisherige Steuerung dieser Abdeckung vor dem Wechsel. **V3.0.5 sendet Fahrbefehle direkt.**
 
 > **Wichtig für den ersten Start** — Das Feld **Hell** ist optional. Bleibt es leer, gilt es als dunkel. Im Hausmodus `Normal` fährt die Abdeckung dann mit den Standardeinstellungen zu. Für den Tagesbetrieb wählst du hier zum Beispiel einen Binärsensor „Hell draußen“ aus. Bei mehreren Signalen genügt ein einziges `on`.
 
@@ -148,3 +158,7 @@ Bei unklarem Kontaktstatus hält die Komfortsteuerung die Stellung. Fehlen notwe
 Im Diagnosehelfer steht `G` für die entscheidende Regel, `T` für den Auslöser, `ZP` für die Zielhöhe und `ZL` für den Zielwert der Lamellen. Je nach Ergebnis zeigt der Helfer auch einen kurzen Grund für das Halten oder eine gesperrte Fahrt.
 
 **Testumfang** — V3.0.5 hat 70 Prüfschritte an einem virtuellen Raffstore bestanden. Prüfe die Rückmeldungen, Laufzeiten und Lamellenwerte an deinem eigenen Antrieb.
+
+## Lizenz
+
+Copyright (c) 2026 lolderknoll. Die [MIT-Lizenz](LICENSE) erlaubt auch die kommerzielle Nutzung und Weiterentwicklung. Wenn du Kopien oder wesentliche Teile weitergibst, behalte den Urheberrechts- und Lizenzhinweis bei.
